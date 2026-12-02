@@ -1,0 +1,15 @@
+[project]
+name = "telecom-churn-demo"
+version = "0.1.0"
+description = "A portable, evidence-grounded telecom churn assistant"
+requires-python = ">=3.12"
+dependencies = [
+    "langgraph==1.2.25",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<10"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
