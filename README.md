@@ -1,6 +1,6 @@
 # Telecom churn training demo
 
-A terminal demo using Python and LangGraph. There is one main Python file, a small fictional data pack, and focused tests. There is no UI, API server, database, or model download in this project.
+A terminal demo using Python and LangGraph, configured for a downloaded local `qwen3.5:4b` model through Ollama. There is one main Python file, a small fictional data pack, and focused tests. There is no UI, API server, database, or bundled model in this project.
 
 ## Run without a model
 
@@ -17,23 +17,45 @@ The bundled records are dated around October 2026. The default session date is d
 
 ## Run with Ollama
 
-Copy `.env.example` to `.env` and set the model you actually have access to. The supplied default matches the case study, but availability and inference charges depend on your provider account.
+The application connects directly to Ollama's local HTTP API. A coding assistant, cloud account, and API key are not needed for a downloaded local model.
 
-For the course setup, use a running local Ollama service, sign in to its cloud service, and keep these settings:
+If you can run `ollama run qwen3.5:4b` and get a reply, keep Ollama running. Enter `/bye` to leave its chat, or open another terminal for this project. Use `ollama ls` to confirm the exact model name. If the Ollama service is not running, start `ollama serve` in a separate terminal.
+
+On the work laptop, open the cloned project folder in Command Prompt:
+
+```bat
+git pull
+uv sync --python 3.12 --group dev
+copy .env.example .env
+```
+
+The copy command creates or replaces your local configuration. If you already have a customized `.env`, edit its values instead. An old `.env` pointing at a cloud model must be updated; Git does not replace this ignored file.
+
+The local settings are:
 
 ```text
 OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=gpt-oss:120b-cloud
+OLLAMA_MODEL=qwen3.5:4b
 OLLAMA_API_KEY=
+OLLAMA_NUM_CTX=8192
+OLLAMA_TIMEOUT_SECONDS=180
 ```
 
-Then run:
+Run actual inference without the offline flag:
 
-```powershell
+```bat
 uv run python main.py --customer CUST-1001 --reason "calls keep dropping at home"
 ```
 
-For direct Ollama cloud access, no Ollama service or downloaded model is needed. Set:
+The app prints the selected model before waiting for a reply. The sample should return high risk, score 6, and network escalation. Check `escalation_reason` if it pauses because of a connection or model error.
+
+For local models the request sets an 8192-token context window and a maximum of 512 output tokens. Local Qwen requests disable thinking output and request JSON matching the response schema. This avoids the large coding-assistant prompt and context settings. You do not need to allocate a 64K or 1M context window for this demo. The default timeout is 180 seconds to allow time for model loading or CPU inference; increase it if your laptop needs longer.
+
+## Optional cloud configuration
+
+The case study's original `gpt-oss:120b-cloud` can still be used through a signed-in local Ollama service by changing `OLLAMA_MODEL`. The default in this project is now local Qwen.
+
+For direct Ollama cloud access, set:
 
 ```text
 OLLAMA_BASE_URL=https://ollama.com
@@ -41,7 +63,7 @@ OLLAMA_MODEL=gpt-oss:120b
 OLLAMA_API_KEY=your-key-here
 ```
 
-An existing environment variable takes precedence over `.env`. Never copy a real key into source code or commit `.env`.
+An existing environment variable takes precedence over `.env`. Never copy a real key into source code or commit `.env`. Cloud access and charges depend on the selected model and your provider account.
 
 The Python app reads its own model settings from the environment or `.env`. It currently supports Ollama's API; changing to another provider requires changing `call_model`.
 
@@ -93,9 +115,9 @@ uv sync --group dev
 uv run pytest -q
 ```
 
-The 13 tests cover T1-T8 plus five checks: the additional sixth customer, an invalid model citation, a successful model response with personal-data exclusion, an unavailable model, and supervisor approval. They use simple fixed model responses or offline mode and make no inference calls.
+The 13 tests cover T1-T8 plus five checks: the additional sixth customer, an invalid model citation, a successful local Qwen request with personal-data exclusion, an unavailable model, and supervisor approval. They use simple fixed model responses or offline mode and make no inference calls.
 
-Live cloud inference must be checked separately once your model and account access are configured. Software dependencies still need to be installed on the target laptop; the project does not bundle Python packages or model weights.
+Live inference with the actual downloaded model must be checked on the target laptop. The automated tests verify the HTTP request and response handling using a fixed reply. Software dependencies still need to be installed on the target laptop; the project does not bundle Python packages or model weights.
 
 ## Course examples to read
 

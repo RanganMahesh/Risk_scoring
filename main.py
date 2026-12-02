@@ -41,10 +41,11 @@ def load_data():
 def load_env():
     path = ROOT / ".env"
     if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
             key, separator, value = line.partition("=")
             if separator and key.strip() in {
                 "OLLAMA_BASE_URL", "OLLAMA_MODEL", "OLLAMA_API_KEY",
+                "OLLAMA_NUM_CTX", "OLLAMA_TIMEOUT_SECONDS",
             }:
                 os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
@@ -214,7 +215,14 @@ def assess(records, policies, request, session_date):
 
 def call_model(context):
     base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
-    model = os.getenv("OLLAMA_MODEL", "gpt-oss:120b-cloud")
+    model = os.getenv("OLLAMA_MODEL", "qwen3.5:4b")
+    try:
+        num_ctx = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
+        timeout = int(os.getenv("OLLAMA_TIMEOUT_SECONDS", "180"))
+        if num_ctx < 1 or timeout < 1:
+            raise ValueError
+    except ValueError:
+        raise RuntimeError("OLLAMA_NUM_CTX and OLLAMA_TIMEOUT_SECONDS must be positive whole numbers.") from None
     remote = urlparse(base_url).hostname == "ollama.com"
     if remote:
         model = model.removesuffix("-cloud")
@@ -241,6 +249,9 @@ def call_model(context):
     }
     if not remote and not model.endswith("-cloud") and not model.endswith(":cloud"):
         payload["format"] = schema
+        payload["options"].update({"num_ctx": num_ctx, "num_predict": 512})
+        if model.startswith("qwen"):
+            payload["think"] = False
     headers = {"Content-Type": "application/json"}
     api_key = os.getenv("OLLAMA_API_KEY")
     if api_key:
@@ -248,18 +259,27 @@ def call_model(context):
     endpoint = base_url if base_url.endswith("/api") else base_url + "/api"
     request = Request(endpoint + "/chat", data=json.dumps(payload).encode(), headers=headers)
     try:
-        with urlopen(request, timeout=60) as result:
+        with urlopen(request, timeout=timeout) as result:
             body = json.load(result)
         content = body["message"]["content"].strip()
         if content.startswith("```"):
             content = "\n".join(content.splitlines()[1:-1])
         return json.loads(content)
     except HTTPError as error:
+        if error.code == 404:
+            message = "Ollama could not find the model. Run ollama ls and set OLLAMA_MODEL to the exact name."
+        elif error.code == 400:
+            message = "Ollama rejected the request. Check the model name and OLLAMA_NUM_CTX setting."
+        else:
+            message = f"Ollama returned HTTP {error.code}. Check the Ollama service and model access."
+        raise RuntimeError(message) from None
+    except (URLError, TimeoutError, OSError):
         raise RuntimeError(
-            f"Ollama returned HTTP {error.code}. Check account access, model name, and credits."
+            "Ollama is unavailable or timed out. Check that it is running and OLLAMA_BASE_URL is correct. "
+            "Increase OLLAMA_TIMEOUT_SECONDS if the model needs more time."
         ) from None
-    except (URLError, TimeoutError, OSError, KeyError, TypeError, ValueError):
-        raise RuntimeError("The Ollama request failed or did not return valid JSON.") from None
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise RuntimeError("Ollama did not return a valid JSON answer.") from None
 
 
 def build_graph(data, offline=False):
@@ -417,11 +437,13 @@ def main():
         parser.error(str(error))
     graph = build_graph(load_data(), offline=args.offline)
     config = {"configurable": {"thread_id": str(uuid4())}}
-    state = graph.invoke({"request": request, "session_date": args.date}, config=config)
     print(
         "OFFLINE DEMO: no model called." if args.offline else
-        "LIVE OLLAMA: verified records sent to the configured model when evidence exists."
+        f"LIVE OLLAMA: {os.getenv('OLLAMA_MODEL', 'qwen3.5:4b')}. "
+        "A model call is made when verified evidence exists; the first load may take a while.",
+        flush=True,
     )
+    state = graph.invoke({"request": request, "session_date": args.date}, config=config)
     response = state["response"]
     risk = response["risk"]
     action = response["recommended_action"]

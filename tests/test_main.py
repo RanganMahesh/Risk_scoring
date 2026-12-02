@@ -1,4 +1,6 @@
+import io
 import json
+from urllib.error import URLError
 
 from langgraph.types import Command
 import pytest
@@ -116,12 +118,28 @@ def test_invalid_model_citation_is_held_for_review(data, monkeypatch):
 
 
 def test_live_generation_receives_only_verified_context(data, monkeypatch):
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://localhost:11434")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen3.5:4b")
+    monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
+    monkeypatch.delenv("OLLAMA_NUM_CTX", raising=False)
+    monkeypatch.delenv("OLLAMA_TIMEOUT_SECONDS", raising=False)
     seen = []
-    def model(context):
-        seen.append(context)
-        return {"summary_fact_ids": ["USG-1001@2026-09", "TKT-5562"], "action": "network_escalation"}
-    monkeypatch.setattr(main, "call_model", model)
+
+    def model(request, timeout):
+        assert request.full_url == "http://localhost:11434/api/chat"
+        assert timeout == 180
+        assert "Authorization" not in request.headers
+        seen.append(json.loads(request.data))
+        answer = {"summary_fact_ids": ["USG-1001@2026-09", "TKT-5562"], "action": "network_escalation"}
+        body = {"message": {"content": json.dumps(answer)}}
+        return io.BytesIO(json.dumps(body).encode())
+
+    monkeypatch.setattr(main, "urlopen", model)
     state, _, _ = run_case(data, "CUST-1001", "Call me at 9876543210; my email is agent@example.com", offline=False)
+    assert seen[0]["model"] == "qwen3.5:4b"
+    assert seen[0]["think"] is False
+    assert seen[0]["format"]["type"] == "object"
+    assert seen[0]["options"] == {"temperature": 0, "num_ctx": 8192, "num_predict": 512}
     assert "9876543210" not in json.dumps(seen)
     assert "agent@example.com" not in json.dumps(seen)
     assert "NOTE-77" not in json.dumps(seen)
@@ -132,9 +150,9 @@ def test_live_generation_receives_only_verified_context(data, monkeypatch):
 
 
 def test_failed_model_call_pauses_instead_of_claiming_success(data, monkeypatch):
-    def unavailable(context):
-        raise RuntimeError("Ollama is unavailable.")
-    monkeypatch.setattr(main, "call_model", unavailable)
+    def unavailable(request, timeout):
+        raise URLError("Connection refused")
+    monkeypatch.setattr(main, "urlopen", unavailable)
     state, graph, config = run_case(data, "CUST-1001", offline=False)
     assert "unavailable" in state["response"]["escalation_reason"]
     assert graph.get_state(config).next == ("supervisor",)
