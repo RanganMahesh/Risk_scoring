@@ -19,12 +19,14 @@ def test_analysis_persists_without_another_model_call(monkeypatch):
     app = AppTest.from_file(APP).run()
     assert not app.checkbox
     assert not app.date_input
+    assert not app.selectbox
+    assert app.text_input(key="channel").value == "Inbound call"
     app.button[0].click().run()
     assert not app.exception
     analysis = app.session_state["analysis"]
     assert analysis["state"]["response"]["risk"]["score"] == 6
-    assert any("High risk" in item.value for item in app.error)
-    assert any("Network escalation" in item.value for item in app.info)
+    assert any("High" in item.value and "score 6" in item.value for item in app.error)
+    assert any("Network escalation" in item.value for item in app.success)
     app.run()
     assert len(calls) == 1
     app.text_input(key="customer_id").set_value("CUST-9999")
@@ -51,7 +53,7 @@ def test_supervisor_can_approve_in_the_ui(monkeypatch):
     assert not app.button[0].disabled
 
 
-def test_supervisor_can_reject_and_clear_the_result(monkeypatch):
+def test_supervisor_can_reject_and_start_another_analysis(monkeypatch):
     monkeypatch.setattr(main, "call_model", lambda context: {
         "summary_fact_ids": ["CALL-9034"], "action": "plan_review",
     })
@@ -63,5 +65,6 @@ def test_supervisor_can_reject_and_clear_the_result(monkeypatch):
     state = app.session_state["analysis"]["state"]
     assert state["review_decision"] == "rejected"
     assert state["response"]["recommended_action"] is None
-    app.button(key="clear_result").click().run()
-    assert app.session_state["analysis"] is None
+    app.text_input(key="customer_id").set_value("CUST-9999")
+    app.button[0].click().run()
+    assert app.session_state["analysis"]["state"]["response"]["customer_id"] == "CUST-9999"

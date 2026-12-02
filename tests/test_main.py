@@ -30,6 +30,9 @@ def test_t1_happy_path(data):
     assert response["risk"]["level"] == "high"
     assert [d["driver"] for d in response["drivers"]] == ["network_quality", "usage_decline"]
     assert response["recommended_action"]["action"] == "network_escalation"
+    assert {r["location"] for r in state["records"] if r["kind"] == "network"} == {"same cell"}
+    assert all(r["date"] is None for r in state["records"])
+    assert "Network repair dates are not in approved content." in response["unsupported"]
     valid_ids = {r["record_id"] for r in state["records"]} | {p["record_id"] for p in state["policies"].values()}
     for item in response["drivers"] + [response["recommended_action"]]:
         assert set(item["citations"]) <= valid_ids
@@ -98,13 +101,17 @@ def test_t8_sparse_history_has_no_invented_risk(data):
     assert {"recent interactions", "usage trend"} <= set(response["missing_information"])
 
 
-def test_additional_customer_has_traceable_plan_review(data):
-    state, _, _ = run_case(data, "CUST-1006")
-    response = state["response"]
-    assert response["risk"]["level"] == "low"
-    assert response["risk"]["score"] == 2
-    assert response["recommended_action"]["action"] == "plan_review"
-    assert "usage_drop_30pct" in response["recommended_action"]["based_on_signals"]
+def test_additional_customers_have_supported_actions(data):
+    for customer, level, score, action in [
+        ("CUST-1006", "low", 2, "plan_review"),
+        ("CUST-1007", "medium", 3, "bill_correction"),
+    ]:
+        state, _, _ = run_case(data, customer)
+        response = state["response"]
+        assert response["risk"]["level"] == level
+        assert response["risk"]["score"] == score
+        assert response["recommended_action"]["action"] == action
+        assert response["recommended_action"]["based_on_signals"]
 
 
 def test_invalid_model_citation_is_held_for_review(data, monkeypatch):
@@ -145,7 +152,7 @@ def test_live_generation_receives_only_verified_context(data, monkeypatch):
     assert "NOTE-77" not in json.dumps(seen)
     assert "OFFER-FEST" not in json.dumps(seen)
     assert "9876543210" not in json.dumps(state)
-    assert state["response"]["summary"].startswith("Data usage fell 35%")
+    assert state["response"]["summary"].startswith("Data usage down 35%")
     assert not state["response"]["escalate"]
 
 

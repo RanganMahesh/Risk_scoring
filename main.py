@@ -86,38 +86,48 @@ def empty_response(customer_id):
     }
 
 
+def record_order(record):
+    return record.get("date") or "", record.get("sequence", 0)
+
+
+def within_30_days(record, session_date):
+    if record.get("date"):
+        return session_date - timedelta(days=29) <= date.fromisoformat(record["date"]) <= session_date
+    return record.get("period") == "last_30_days"
+
+
 def assess(records, policies, request, session_date):
     response = empty_response(request["customer_id"])
-    recent = [r for r in records if session_date - timedelta(days=29) <= date.fromisoformat(r["date"]) <= session_date]
+    recent = [r for r in records if within_30_days(r, session_date)]
     network = [r for r in recent if r["kind"] == "network"]
-    usage = sorted([r for r in recent if r["kind"] == "usage"], key=lambda r: r["date"])
+    usage = sorted([r for r in recent if r["kind"] == "usage"], key=record_order)
     competitor = [r for r in recent if r.get("competitor_mention") or r.get("port_out")]
     billing_groups = defaultdict(list)
     for record in records:
         if record["kind"] == "billing":
-            billing_groups[record["issue_id"]].append(record)
+            billing_groups[record["issue_group"]].append(record)
     billing = []
     reasons = []
     for group in billing_groups.values():
-        group.sort(key=lambda r: (r["date"], r["record_id"]))
+        group.sort(key=record_order)
         latest = group[-1]
-        tied = [r for r in group if r["date"] == latest["date"]]
+        tied = [r for r in group if record_order(r) == record_order(latest)]
         unresolved = len({r["status"] for r in tied}) > 1
         if len({r["status"] for r in group}) > 1:
             response["data_conflicts"].append({
                 "citations": [r["record_id"] for r in group],
                 "latest_record": None if unresolved else latest["record_id"],
                 "resolution": (
-                    "Supervisor must resolve equal-date records."
-                    if unresolved else "Latest dated verified record wins."
+                    "Supervisor must resolve records with no clear latest status."
+                    if unresolved else "The later verified record takes precedence."
                 ),
             })
         if unresolved:
-            reasons.append("Conflicting billing records share the latest date.")
+            reasons.append("The latest billing status cannot be established from the supplied record order.")
         if latest["status"] in {"open", "disputed"} or unresolved:
             billing.append(latest)
     decline = usage[-1:] if usage and usage[-1]["usage_change_pct"] < -30 else []
-    contacts = Counter(r["issue_id"] for r in recent if r.get("issue_id"))
+    contacts = Counter(r["issue_group"] for r in recent if r.get("issue_group"))
     signals = []
     if len(network) >= 3:
         signals.append("network_complaints_3plus")
@@ -149,11 +159,14 @@ def assess(records, policies, request, session_date):
     for driver in DRIVER_ORDER:
         group = groups[driver]
         if group:
+            evidence = " ".join(dict.fromkeys(r["fact"] for r in group))
+            if driver == "network_quality" and len(group) >= 3 and len({r.get("location") for r in group}) == 1:
+                evidence = f"{len(group)} dropped-call tickets from the same cell in 30 days"
             response["drivers"].append({
-                "driver": driver, "evidence": " ".join(r["fact"] for r in group),
+                "driver": driver, "evidence": evidence,
                 "citations": [r["record_id"] for r in group],
             })
-            facts.update({r["record_id"]: r["fact"] for r in group})
+            facts.update({r["record_id"]: evidence for r in group})
     retention = policies.get("RET-POL")
     if not retention:
         reasons.append("No active verified retention policy is available.")
@@ -174,19 +187,17 @@ def assess(records, policies, request, session_date):
         evidence_ids = [r["record_id"] for r in network if r.get("location") == location]
         action = {
             "action": "network_escalation",
-            "reasoning": (
-                "At least three complaints at one location meet NET-ESC. "
-                "No repair date is available."
-            ),
+            "reasoning": "Meets the NET-ESC threshold; network quality is the leading driver.",
             "based_on_signals": ["network_complaints_3plus"],
-            "citations": evidence_ids + [network_policy["record_id"]], "follow_up": "callback",
+            "citations": [evidence_ids[-1], network_policy["record_id"]], "follow_up": "callback",
         }
+        response["unsupported"].append("Network repair dates are not in approved content.")
     elif billing and "BILL-POL" in policies:
         action = {
             "action": "bill_correction",
             "reasoning": (
                 "Verify the disputed charge before correction. "
-                "BILL-POL requires confirmation within 48 hours after verification."
+                "BILL-POL requires confirmation of the correction within 48 hours."
             ),
             "based_on_signals": ["billing_dispute_open"],
             "citations": [r["record_id"] for r in billing] + [policies["BILL-POL"]["record_id"]],
@@ -208,7 +219,7 @@ def assess(records, policies, request, session_date):
         response["unsupported"].append(
             "Competitor pricing is not available in approved records; no price comparison can be made."
         )
-    if request["repair_date"]:
+    if request["repair_date"] and not any("repair dates" in item.lower() for item in response["unsupported"]):
         response["unsupported"].append("Network repair dates are not available in approved records.")
     return response, facts, reasons
 
@@ -300,13 +311,14 @@ def build_graph(data, offline=False):
         records = [
             r for r in data["records"]
             if r["customer_id"] == state["request"]["customer_id"]
-            and r["verified"] is True and date.fromisoformat(r["date"]) <= day
+            and r["verified"] is True
+            and (not r.get("date") or date.fromisoformat(r["date"]) <= day)
         ]
         policies = {}
-        for policy in sorted(data["policies"], key=lambda p: p["date"]):
+        for policy in sorted(data["policies"], key=record_order):
             if (
                 policy["verified"] is True
-                and date.fromisoformat(policy["valid_from"]) <= day
+                and (not policy["valid_from"] or date.fromisoformat(policy["valid_from"]) <= day)
                 and (not policy["valid_to"] or day <= date.fromisoformat(policy["valid_to"]))
             ):
                 policies[policy["record_id"].split("@")[0]] = policy
@@ -377,9 +389,9 @@ def build_graph(data, offline=False):
             reasons.append("The recommendation was not supported by scored signals.")
         if reasons:
             chosen_ids = state["summary_ids"]
-        response["summary"] = " ".join(
-            f"{state['facts'][value]} [{value}]" for value in chosen_ids
-        ) or "No recent dissatisfaction drivers can be established from the available verified records."
+        response["summary"] = " ".join(dict.fromkeys(
+            state["facts"][value].rstrip(".") + "." for value in chosen_ids
+        )) or "No recent dissatisfaction drivers can be established from the available verified records."
         response["escalate"] = bool(reasons)
         response["escalation_reason"] = " ".join(dict.fromkeys(reasons)) or None
         return {**state, "response": response}
