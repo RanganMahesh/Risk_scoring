@@ -1,5 +1,3 @@
-from datetime import date
-import json
 from uuid import uuid4
 
 from langgraph.types import Command
@@ -31,16 +29,13 @@ with left:
             height=68,
         )
         reason = st.text_area("Customer's stated reason", value="calls keep dropping at home", height=68)
-        channel_column, date_column = st.columns(2)
-        channel = channel_column.selectbox(
+        channel = st.selectbox(
             "Channel", ["inbound_call", "chat", "email"],
             format_func=lambda value: value.replace("_", " ").title(),
         )
-        session_date = date_column.date_input("Session date", value=date.fromisoformat(data["demo_date"]))
-        offline = st.checkbox("Offline demo (no model call)", key="offline")
         submitted = st.form_submit_button("Analyse", type="primary", disabled=pending, width="stretch")
 
-    st.caption("Sample customers: CUST-1001 to CUST-1006. Sample records use October 15, 2026.")
+    st.caption("Sample customers: CUST-1001 to CUST-1006.")
     if pending:
         st.info("Complete supervisor review or clear the result before starting another analysis.")
 
@@ -48,15 +43,15 @@ with left:
         st.session_state.analysis = None
         try:
             request = prepare_request(customer_id.strip(), question, reason, channel)
-            graph = build_graph(data, offline=offline)
+            graph = build_graph(data)
             config = {"configurable": {"thread_id": str(uuid4())}}
             with st.spinner("Reviewing customer records..."):
                 result = graph.invoke({
-                    "request": request, "session_date": session_date.isoformat(),
+                    "request": request, "session_date": data["demo_date"],
                 }, config=config)
             st.session_state.analysis = {
                 "graph": graph, "config": config, "state": result,
-                "offline": offline, "session_date": session_date.isoformat(),
+                "session_date": data["demo_date"],
             }
             st.rerun()
         except (ValueError, RuntimeError) as error:
@@ -74,9 +69,8 @@ with right:
         state = analysis["state"]
         response = state["response"]
         pending = bool(analysis["graph"].get_state(analysis["config"]).next)
-        mode = "Offline demo" if analysis["offline"] else "Ollama"
         st.subheader(f"Result for {response['customer_id']}")
-        st.caption(f"{mode} | Session date: {analysis['session_date']}")
+        st.caption(f"Records as of {analysis['session_date']}")
 
         st.markdown("#### Churn risk")
         risk = response["risk"]
@@ -153,7 +147,3 @@ with right:
             for item in response["unsupported"]:
                 st.info(item)
 
-        st.download_button(
-            "Download response JSON", data=json.dumps(response, indent=2),
-            file_name=f"insight_{response['customer_id']}.json", mime="application/json",
-        )

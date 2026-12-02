@@ -17,6 +17,8 @@ def test_analysis_persists_without_another_model_call(monkeypatch):
 
     monkeypatch.setattr(main, "call_model", model)
     app = AppTest.from_file(APP).run()
+    assert not app.checkbox
+    assert not app.date_input
     app.button[0].click().run()
     assert not app.exception
     analysis = app.session_state["analysis"]
@@ -32,10 +34,12 @@ def test_analysis_persists_without_another_model_call(monkeypatch):
     assert len(calls) == 1
 
 
-def test_supervisor_can_approve_in_the_ui():
+def test_supervisor_can_approve_in_the_ui(monkeypatch):
+    monkeypatch.setattr(main, "call_model", lambda context: {
+        "summary_fact_ids": ["CALL-9034"], "action": "plan_review",
+    })
     app = AppTest.from_file(APP).run()
     app.text_input(key="customer_id").set_value("CUST-1004")
-    app.checkbox(key="offline").check()
     app.button[0].click().run()
     assert not app.exception
     assert app.button[0].disabled
@@ -47,10 +51,12 @@ def test_supervisor_can_approve_in_the_ui():
     assert not app.button[0].disabled
 
 
-def test_supervisor_can_reject_and_clear_the_result():
+def test_supervisor_can_reject_and_clear_the_result(monkeypatch):
+    monkeypatch.setattr(main, "call_model", lambda context: {
+        "summary_fact_ids": ["CALL-9034"], "action": "plan_review",
+    })
     app = AppTest.from_file(APP).run()
     app.text_input(key="customer_id").set_value("CUST-1004")
-    app.checkbox(key="offline").check()
     app.button[0].click().run()
     app.button(key="reject_review").click().run()
     assert not app.exception

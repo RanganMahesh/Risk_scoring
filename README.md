@@ -14,9 +14,9 @@ uv run streamlit run app.py --server.address 127.0.0.1
 
 Open `http://localhost:8501` in your browser if it does not open automatically. Keep the terminal running while using the UI. The app uses the same `.env` configuration as the terminal version; no API key is required for your downloaded local model.
 
-Enter the customer ID, agent question, channel, and stated reason on the left, then select **Analyse**. Risk and the recommended action appear first on the right, followed by summary, cited evidence, conflicts, missing information, and unsupported information. **Offline demo** exercises the workflow without making a model call. The session date defaults to October 15, 2026 to match the sample records.
+Enter the customer ID, agent question, channel, and stated reason on the left, then select **Analyse**. Risk and the recommended action appear first on the right, followed by summary, cited evidence, conflicts, missing information, and unsupported information. The UI uses your configured Ollama model whenever verified evidence is available. The sample-record date is fixed internally at October 15, 2026; there is no date or inference-mode control to configure in the UI.
 
-For CUST-1004, the graph pauses and the UI shows **Approve next step** and **Reject next step**. Complete the review or select **Clear result** before starting another analysis. Results and pending reviews are kept for the current browser session. Refreshing or closing the session can lose them. Approval is a training simulation; it does not issue an offer or change an account. A response can be downloaded as JSON.
+For CUST-1004, the graph pauses and the UI shows **Approve next step** and **Reject next step**. Complete the review or select **Clear result** before starting another analysis. Results and pending reviews are kept for the current browser session. Refreshing or closing the session can lose them. Approval is a training simulation; it does not issue an offer or change an account.
 
 To stop the app, press Ctrl+C in its terminal. Restart it after changing `.env`. The PowerShell shortcut `run.ps1` also starts this UI. The terminal commands below remain available.
 
