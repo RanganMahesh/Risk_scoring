@@ -5,6 +5,7 @@ description = "A portable, evidence-grounded telecom churn assistant"
 requires-python = ">=3.12"
 dependencies = [
     "langgraph==1.2.25",
+    "streamlit==1.68.0",
 ]
 
 [dependency-groups]

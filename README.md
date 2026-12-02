@@ -1,6 +1,24 @@
 # Telecom churn training demo
 
-A terminal demo using Python and LangGraph, configured for a downloaded local `qwen3.5:4b` model through Ollama. There is one main Python file, a small fictional data pack, and focused tests. There is no UI, API server, database, or bundled model in this project.
+A small Streamlit app using Python and LangGraph, configured for a downloaded local `qwen3.5:4b` model through Ollama. `app.py` contains the UI, `main.py` contains the workflow and terminal entry point, and `data.json` contains the fictional records and policies. There is no API server, database, or bundled model in this project.
+
+## Start the UI
+
+Keep Ollama running. In the cloned project folder, run:
+
+```bat
+git pull --ff-only
+uv sync --python 3.12 --group dev
+uv run streamlit run app.py --server.address 127.0.0.1
+```
+
+Open `http://localhost:8501` in your browser if it does not open automatically. Keep the terminal running while using the UI. The app uses the same `.env` configuration as the terminal version; no API key is required for your downloaded local model.
+
+Enter the customer ID, agent question, channel, and stated reason on the left, then select **Analyse**. Risk and the recommended action appear first on the right, followed by summary, cited evidence, conflicts, missing information, and unsupported information. **Offline demo** exercises the workflow without making a model call. The session date defaults to October 15, 2026 to match the sample records.
+
+For CUST-1004, the graph pauses and the UI shows **Approve next step** and **Reject next step**. Complete the review or select **Clear result** before starting another analysis. Results and pending reviews are kept for the current browser session. Refreshing or closing the session can lose them. Approval is a training simulation; it does not issue an offer or change an account. A response can be downloaded as JSON.
+
+To stop the app, press Ctrl+C in its terminal. Restart it after changing `.env`. The PowerShell shortcut `run.ps1` also starts this UI. The terminal commands below remain available.
 
 ## Run without a model
 
@@ -67,7 +85,7 @@ An existing environment variable takes precedence over `.env`. Never copy a real
 
 The Python app reads its own model settings from the environment or `.env`. It currently supports Ollama's API; changing to another provider requires changing `call_model`.
 
-`run.ps1` is an optional shortcut that runs `uv sync` and launches the program, passing along your arguments.
+`run.ps1` is an optional shortcut that runs `uv sync` and launches the Streamlit UI.
 
 ## Examples
 
@@ -115,7 +133,7 @@ uv sync --group dev
 uv run pytest -q
 ```
 
-The 13 tests cover T1-T8 plus five checks: the additional sixth customer, an invalid model citation, a successful local Qwen request with personal-data exclusion, an unavailable model, and supervisor approval. They use simple fixed model responses or offline mode and make no inference calls.
+The 13 workflow tests cover T1-T8 plus five checks: the additional sixth customer, an invalid model citation, a successful local Qwen request with personal-data exclusion, an unavailable model, and supervisor approval. Three UI tests check results survive reruns without another model call, supervisor approval, and supervisor rejection/reset. All 16 tests use simple fixed model responses or offline mode and make no inference calls.
 
 Live inference with the actual downloaded model must be checked on the target laptop. The automated tests verify the HTTP request and response handling using a fixed reply. Software dependencies still need to be installed on the target laptop; the project does not bundle Python packages or model weights.
 
